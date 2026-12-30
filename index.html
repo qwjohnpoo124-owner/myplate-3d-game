@@ -483,12 +483,12 @@ function makeChick(){
   mesh(G.sph,Y,{y:1.22,s:[.17,.17,.17]},a);
   arms.push(a);bis.push(b);wrists.push(w);
  });
- const plate=new THREE.Group();plate.position.y=2.9;g.add(plate);
+ const plate=new THREE.Group();plate.position.y=3.45;g.add(plate);
  return {g,body,torso,legs,arms,bis,wrists,band,plate};
 }
 const chick=makeChick();scene.add(chick.g);
 const P=chick.g.position;
-const PLATE_Y=2.9;
+const PLATE_Y=3.45;
 const shieldBall=new THREE.Mesh(G.sph,new THREE.MeshBasicMaterial({color:'#8fd3ff',transparent:true,opacity:.22,depthWrite:false}));
 shieldBall.scale.setScalar(1.9);shieldBall.position.y=1.6;shieldBall.visible=false;chick.g.add(shieldBall);
 const magnetRing=new THREE.Mesh(new THREE.RingGeometry(3.3,3.5,48),new THREE.MeshBasicMaterial({color:'#c9962b',transparent:true,opacity:.6,side:THREE.DoubleSide}));
@@ -653,7 +653,7 @@ function makeModel(f){
 function makeToken(f){
  const g=new THREE.Group();
  const m=makeModel(f);g.add(m);
- const lab=new THREE.Sprite(labelMat(f,rimColor(f)));lab.scale.set(1.5,.47,1);lab.position.y=-1.08;lab.renderOrder=2;g.add(lab);
+ const lab=new THREE.Sprite(labelMat(f,rimColor(f)));lab.scale.set(1.5,.47,1);lab.position.y=1.08;lab.renderOrder=2;g.add(lab);
  g.userData.m=m;
  return g;
 }
@@ -671,7 +671,8 @@ let lvIdx=0,lv=LEVELS[0];
 let items=[],count={},over=0,junk=0,junkHits=0,score=0,combo=0,tLeft=60,full=false,spawnAcc=0,bossT=2;
 let slow=0,fast=0,wired=0,magnet=0,shield=false,wind=0,nearBed=false,sleepT=0,lvStars=0,learned=new Set();
 let musVis=0,bedTarget=new V3(),bedMoveT=0,zzzT=0,faceRot=0,walkPh=0;
-const camDir=new V3(0,Math.sin(44*Math.PI/180),Math.cos(44*Math.PI/180));
+const CAM_EL=54*Math.PI/180;
+const camDir=new V3(0,Math.sin(CAM_EL),Math.cos(CAM_EL));
 const camLook=new V3(0,0,0);
 
 function fitCam(){
@@ -924,20 +925,30 @@ function updatePlay(dt){
   }
  }
  // 食物
- const catchR=1.35;
+ // 接物判定：食物底部（中心 -0.75）一碰到盤面就算接到；用前後兩幀的高度做掃掠，掉很快也不會穿過去
+ const catchR=1.75,TOP=PLATE_Y+.85,BOT=PLATE_Y-.9,bodyR=1.1;
  for(let i=items.length-1;i>=0;i--){
   const it=items[i];
   if(it.arc)it.vel.y-=9*dt;
-  if(lv.wind&&!it.arc&&it.pos.y>PLATE_Y)it.pos.x+=wind*dt;
+  if(lv.wind&&!it.arc&&it.pos.y>TOP)it.pos.x+=wind*dt;
   const good=it.f.kind==='good'||it.f.kind==='water';
   if(magnet>0&&good&&it.pos.y<8){const hx=P.x-it.pos.x,hz=P.z-it.pos.z,h=Math.hypot(hx,hz);if(h<3.5&&h>.01){const k=Math.min(1,dt*5);it.pos.x+=hx*k;it.pos.z+=hz*k}}
+  const py=it.pos.y;
   it.pos.addScaledVector(it.vel,dt);
-  const h=Math.hypot(it.pos.x-P.x,it.pos.z-P.z);
-  if(it.pos.y<=PLATE_Y+.4&&it.pos.y>=PLATE_Y-.7&&h<=catchR){catchItem(it);continue}
+  let hx=it.pos.x-P.x,hz=it.pos.z-P.z,h=Math.hypot(hx,hz);
+  const y=it.pos.y,inBand=y<=TOP&&py>=BOT;
+  if((inBand&&h<=catchR)||(y<BOT&&y>.4&&h<=bodyR)){catchItem(it);continue}
+  // 沒接到但貼著盤緣或身體：往外推開，不讓模型插進小雞裡
+  if(y<=TOP&&y>.4){const ring=y>=BOT?catchR+.45:bodyR+.7;if(h<ring){if(h<.01){hx=1;hz=0;h=1}it.pos.x=P.x+hx/h*ring;it.pos.z=P.z+hz/h*ring;h=ring}}
   if(it.pos.y<=.4){burst(new V3(it.pos.x,.3,it.pos.z),'#c9b38f',5);removeItem(it);continue}
   it.g.position.copy(it.pos);
   it.g.userData.m.rotation.set(-.65,Math.sin(T*1.4+it.ph)*.9,Math.sin(T*1.1+it.ph)*.12);
-  it.sh.position.set(it.pos.x,.03,it.pos.z);const k=1-clamp(it.pos.y/12,0,1);it.sh.scale.setScalar(.6+k*.7);it.sh.material.opacity=.08+k*.3;
+  // 影子：對準盤子時投在盤面上並變成金色，提示「會接到」
+  const onPlate=h<=catchR&&y>TOP;
+  const sy=onPlate?PLATE_Y+.12:.03;
+  it.sh.position.set(it.pos.x,sy,it.pos.z);const k=1-clamp((it.pos.y-sy)/10,0,1);
+  it.sh.scale.setScalar(.6+k*.7);
+  it.sh.material.color.set(onPlate?'#ffb800':'#000');it.sh.material.opacity=onPlate?.35+k*.4:.08+k*.3;
  }
  // 床
  if(full){
@@ -958,7 +969,7 @@ function updateCommon(dt){
  // 肌肉外觀
  musVis+=(prog.muscle-musVis)*Math.min(1,dt*(state==='sleeping'&&sleepT>1.4?1.6:6));
  const m=Math.min(musVis,18);
- chick.arms.forEach((a,i)=>{a.scale.set(1+m*.07,1,1+m*.07);chick.bis[i].scale.set(.2+m*.035,.26+m*.03,.2+m*.035);chick.wrists[i].visible=prog.muscle>=5});
+ chick.arms.forEach((a,i)=>{a.scale.set(1+m*.07,1.45,1+m*.07);chick.bis[i].scale.set(.2+m*.035,(.26+m*.03)/1.45,.2+m*.035);chick.wrists[i].visible=prog.muscle>=5});
  chick.torso.scale.set(.8+m*.012,.85,.74+m*.01);
  chick.band.material=M(prog.muscle>=12?'#e0a400':'#E63946');
  // 扇形
@@ -981,7 +992,7 @@ function updateCommon(dt){
   chick.arms.forEach((a,i)=>a.rotation.z=(i?1:-1)*-.25);
   let tgt,look;
   if(state==='sleeping'){look=new V3(P.x,.8,P.z);tgt=look.clone().add(new V3(2.5,6,7.5))}
-  else{look=new V3(P.x*.35,0,P.z*.2-1.6);tgt=look.clone().addScaledVector(camDir,camDist)}
+  else{look=new V3(P.x*.35,0,P.z*.2-.5);tgt=look.clone().addScaledVector(camDir,camDist)}
   camera.position.lerp(tgt,Math.min(1,dt*(state==='sleeping'?1.5:4)));camLook.lerp(look,Math.min(1,dt*4));camera.lookAt(camLook);
  }
 }
